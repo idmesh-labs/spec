@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://idmesh.dev/schemas/ws-envelope.json",
+  "title": "idmesh WebSocket envelope",
+  "description": "One message on /federation/v1/stream. Every message carries the peer token in v1 (stateless per message). Event envelopes carry one signed log event; the receiver checks the issuer namespace and the per-issuer hash chain.",
+  "type": "object",
+  "required": ["v", "kind"],
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "kind": { "enum": ["hello", "event", "ack", "ping", "pong", "error"] },
+    "from": { "type": "string", "description": "Sending node id, e.g. idm:s1.corp" },
+    "to": { "type": "string", "description": "Receiving node id (optional)" },
+    "msg_id": { "type": "string", "description": "Unique message id; acks reference it" },
+    "peer_token": {
+      "type": "string",
+      "description": "Peer credential; required on hello and event in v1"
+    },
+    "event": { "$ref": "#/$defs/event" },
+    "seq": { "type": "integer", "description": "Acknowledged event seq (ack)" },
+    "error": { "type": "string", "description": "Error detail (error)" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "event" } } },
+      "then": { "required": ["from", "peer_token", "event", "msg_id"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "hello" } } },
+      "then": { "required": ["from", "peer_token"] }
+    }
+  ],
+  "$defs": {
+    "event": {
+      "type": "object",
+      "required": ["seq", "type", "issuer", "iat", "payload", "sig"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "prev": { "type": "string", "description": "Hash of the previous event of this issuer" },
+        "type": {
+          "enum": [
+            "key.rotate",
+            "peer.add",
+            "peer.remove",
+            "account.link",
+            "account.unlink",
+            "credential.revoke",
+            "user.disable",
+            "node.config"
+          ]
+        },
+        "issuer": { "type": "string" },
+        "iat": { "type": "string", "format": "date-time" },
+        "payload": { "type": "object" },
+        "sig": { "type": "string", "description": "Ed25519 JWS by the issuer node key" }
+      }
+    }
+  }
+}
