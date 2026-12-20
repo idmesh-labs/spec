@@ -49,15 +49,30 @@ paths:
       summary: Push signed events or an announcement
       security:
         - peerToken: [events:write]
+      description: |
+        The peer token travels in the Authorization header; the body is one
+        event of the sending peer's log. The receiver checks the issuer
+        namespace and the per-issuer hash chain. Re-sending a stored event is
+        an idempotent success. The WebSocket stream uses EventEnvelope instead.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/EventEnvelope' }
+            schema: { $ref: '#/components/schemas/Event' }
       responses:
-        '202':
-          description: Accepted (idempotent)
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '200':
+          description: Stored, or already stored (idempotent)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seq: { type: integer }
+        '400':
+          description: Malformed event, foreign issuer or broken hash chain
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /federation/v1/stream:
     get:
