@@ -1,0 +1,312 @@
+openapi: 3.1.0
+info:
+  title: idmesh Admin API
+  version: 0.1.0
+  description: |
+    Administrative operations for one authority. Always behind an admin
+    credential; MFA is strongly recommended. The console UI is a client of this
+    API. Never expose it directly to the internet without a proxy and MFA.
+servers:
+  - url: http://{host}:{port}
+    variables:
+      host: { default: 10.20.30.40 }
+      port: { default: '8080' }
+tags:
+  - name: users
+  - name: clients
+  - name: peers
+  - name: trust
+  - name: plugins
+  - name: audit
+paths:
+  /admin/v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List users
+      parameters:
+        - { name: query, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  next: { type: string }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+  /admin/v1/users/{uid}:
+    parameters:
+      - { name: uid, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [users]
+      operationId: getUser
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [users]
+      operationId: updateUser
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+    delete:
+      tags: [users]
+      operationId: disableUser
+      summary: Disable a user (soft delete, emits user.disable)
+      responses:
+        '204':
+          description: Disabled
+  /admin/v1/clients:
+    get:
+      tags: [clients]
+      operationId: listClients
+      responses:
+        '200':
+          description: Registered relying systems
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Client' }
+    post:
+      tags: [clients]
+      operationId: createClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Client' }
+      responses:
+        '201':
+          description: Created (secret returned once)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /admin/v1/peers:
+    get:
+      tags: [peers]
+      operationId: listPeers
+      responses:
+        '200':
+          description: Peers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Peer' }
+    post:
+      tags: [peers]
+      operationId: addPeer
+      summary: Add or update a peer (URL, trust level, sync mode)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Peer' }
+      responses:
+        '201':
+          description: Peer added
+  /admin/v1/peers/{node_id}:
+    parameters:
+      - { name: node_id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [peers]
+      operationId: removePeer
+      responses:
+        '204':
+          description: Removed and revoked
+  /admin/v1/peers/{node_id}/token:
+    post:
+      tags: [peers]
+      operationId: rotatePeerToken
+      summary: Rotate the peer credential (old one expires after the overlap)
+      parameters:
+        - { name: node_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: New token (returned once)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  peer_token: { type: string }
+                  expires_at: { type: string, format: date-time }
+  /admin/v1/trust-bundle:
+    get:
+      tags: [trust]
+      operationId: getTrustBundle
+      responses:
+        '200':
+          description: Current bundle
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+    put:
+      tags: [trust]
+      operationId: importTrustBundle
+      summary: Import a signed bundle after verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: Applied
+        '400':
+          description: Invalid signature or expired bundle
+  /admin/v1/plugins:
+    get:
+      tags: [plugins]
+      operationId: listPlugins
+      responses:
+        '200':
+          description: Known plugins and their state
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Plugin' }
+  /admin/v1/plugins/{name}:
+    post:
+      tags: [plugins]
+      operationId: configurePlugin
+      summary: Enable, disable or configure a plugin
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                config: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: Updated
+  /admin/v1/audit:
+    get:
+      tags: [audit]
+      operationId: listAudit
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: actor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: Audit records
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditRecord' }
+components:
+  securitySchemes:
+    adminToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        error_description: { type: string }
+        trace_id: { type: string }
+    User:
+      type: object
+      properties:
+        uid: { type: string }
+        fqid: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [active, disabled, locked] }
+        mfa_enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    UserInput:
+      type: object
+      properties:
+        username: { type: string }
+        display_name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        password: { type: string, description: Write-only; never returned }
+    Client:
+      type: object
+      properties:
+        client_id: { type: string }
+        name: { type: string }
+        redirect_uris:
+          type: array
+          items: { type: string, format: uri }
+        scopes:
+          type: array
+          items: { type: string }
+        require_mfa: { type: boolean }
+        client_secret: { type: string, readOnly: true, description: Returned only on creation }
+    Peer:
+      type: object
+      properties:
+        node_id: { type: string }
+        url: { type: string }
+        trust: { type: string, enum: [limited, full] }
+        sync_mode: { type: string, enum: [pull, push, both] }
+        push_transport: { type: string, enum: [ws, http, relay, none] }
+        status: { type: string, enum: [pending, active, stale, revoked] }
+        last_seen: { type: string, format: date-time }
+    Plugin:
+      type: object
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [auth_method, notifier, key_wrapper, storage] }
+        version: { type: string }
+        enabled: { type: boolean }
+        builtin: { type: boolean }
+    AuditRecord:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        target: { type: string }
+        ip: { type: string }
+        outcome: { type: string, enum: [success, failure] }

@@ -1,0 +1,48 @@
+{
+  "vectors": [
+    {
+      "name": "reject-expired-token",
+      "kind": "token_validation",
+      "input": {
+        "token": "eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJpZG06czEuY29ycCIsImF1ZCI6InMyLmNvcnAiLCJleHAiOjE3NjYwMDAwMDAsInN1YiI6ImFsaWNlQHMxLmNvcnAifQ.test-signature",
+        "now": 1766000600,
+        "issuer": "idm:s1.corp",
+        "audience": "s2.corp"
+      },
+      "expect": { "valid": false, "error": "token_expired" }
+    },
+    {
+      "name": "reject-wrong-audience",
+      "kind": "token_validation",
+      "input": {
+        "token": "eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJpZG06czEuY29ycCIsImF1ZCI6InMzLmNvcnAiLCJleHAiOjE3NjYwMDYwMDAsInN1YiI6ImFsaWNlQHMxLmNvcnAifQ.test-signature",
+        "now": 1766000000,
+        "issuer": "idm:s1.corp",
+        "audience": "s2.corp"
+      },
+      "expect": { "valid": false, "error": "invalid_audience" }
+    },
+    {
+      "name": "reject-wrong-issuer",
+      "kind": "token_validation",
+      "input": {
+        "token": "eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJpZG06czkuY29ycCIsImF1ZCI6InMyLmNvcnAiLCJleHAiOjE3NjYwMDYwMDAsInN1YiI6ImFsaWNlQHMxLmNvcnAifQ.test-signature",
+        "now": 1766000000,
+        "issuer": "idm:s1.corp",
+        "audience": "s2.corp"
+      },
+      "expect": { "valid": false, "error": "invalid_issuer" }
+    },
+    {
+      "name": "reject-alg-none",
+      "kind": "token_validation",
+      "input": {
+        "token": "eyJhbGciOiJub25lIn0.eyJpc3MiOiJpZG06czEuY29ycCIsImF1ZCI6InMyLmNvcnAiLCJleHAiOjE3NjYwMDYwMDAsInN1YiI6ImFsaWNlQHMxLmNvcnAifQ.",
+        "now": 1766000000,
+        "issuer": "idm:s1.corp",
+        "audience": "s2.corp"
+      },
+      "expect": { "valid": false, "error": "unsupported_alg" }
+    }
+  ]
+}

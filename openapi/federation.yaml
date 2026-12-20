@@ -1,0 +1,273 @@
+openapi: 3.1.0
+info:
+  title: idmesh Federation API
+  version: 0.1.0
+  description: |
+    Peer-to-peer synchronization between authorities. Every request carries a
+    peer token; every message is signed by the sending node. Push is an
+    announcement, pull is the source of truth. All endpoints are also reachable
+    over plain HTTP on internal networks.
+servers:
+  - url: http://{host}:{port}
+    variables:
+      host: { default: 10.20.30.41 }
+      port: { default: '8080' }
+tags:
+  - name: sync
+  - name: links
+  - name: peers
+  - name: keys
+paths:
+  /federation/v1/events:
+    get:
+      tags: [sync]
+      operationId: pullEvents
+      summary: Pull events from this authority's log
+      parameters:
+        - { name: since, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      security:
+        - peerToken: [events:read]
+      responses:
+        '200':
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: '#/components/schemas/Event' }
+                  next: { type: integer }
+                  has_more: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      tags: [sync]
+      operationId: pushEvents
+      summary: Push signed events or an announcement
+      security:
+        - peerToken: [events:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventEnvelope' }
+      responses:
+        '202':
+          description: Accepted (idempotent)
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /federation/v1/stream:
+    get:
+      tags: [sync]
+      operationId: stream
+      summary: WebSocket stream for push (default push transport)
+      description: |
+        HTTP Upgrade to WebSocket. Messages use the envelope described in
+        `protocol.md`. The receiver acks each message; gaps trigger a pull.
+      security:
+        - peerToken: [events:read, events:write]
+      responses:
+        '101':
+          description: Switching protocols
+        '426':
+          description: Upgrade required
+  /federation/v1/links:
+    get:
+      tags: [links]
+      operationId: listLinks
+      summary: Query account links involving an FQID
+      parameters:
+        - { name: fqid, in: query, required: true, schema: { type: string } }
+      security:
+        - peerToken: [links:read]
+      responses:
+        '200':
+          description: Links
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Link' }
+    post:
+      tags: [links]
+      operationId: proposeLink
+      summary: Propose a two-signature account link
+      security:
+        - peerToken: [links:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Link' }
+      responses:
+        '201':
+          description: Link recorded (pending or active)
+        '409':
+          description: Conflicting link state
+  /federation/v1/revocations:
+    get:
+      tags: [sync]
+      operationId: pullRevocations
+      summary: Pull the signed revocation bundle
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+      security:
+        - peerToken: [events:read]
+      responses:
+        '200':
+          description: Revocation bundle
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevocationBundle' }
+  /federation/v1/keys:
+    get:
+      tags: [keys]
+      operationId: pullKeys
+      summary: Current signing and encryption keys of this node
+      security:
+        - peerToken: [keys:read]
+      responses:
+        '200':
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  node_id: { type: string }
+                  signing:
+                    type: array
+                    items: { $ref: '#/components/schemas/JWK' }
+                  encryption:
+                    type: array
+                    items: { $ref: '#/components/schemas/JWK' }
+  /federation/v1/peer/join:
+    post:
+      tags: [peers]
+      operationId: joinPeer
+      summary: Redeem a peer invitation and register this node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeerJoinRequest' }
+      responses:
+        '200':
+          description: Join accepted, credential issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  node_id: { type: string }
+                  peer_token: { type: string }
+                  scopes:
+                    type: array
+                    items: { type: string }
+        '403':
+          description: Invitation invalid, expired or already used
+components:
+  securitySchemes:
+    peerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: idmp
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid peer token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        error_description: { type: string }
+        trace_id: { type: string }
+    JWK:
+      type: object
+      properties:
+        kty: { type: string }
+        crv: { type: string }
+        x: { type: string }
+        kid: { type: string }
+        alg: { type: string }
+        use: { type: string }
+    Event:
+      type: object
+      required: [seq, prev, type, issuer, iat, payload, sig]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        prev: { type: string }
+        type:
+          type: string
+          enum: [key.rotate, peer.add, peer.remove, account.link, account.unlink, credential.revoke, user.disable, node.config]
+        issuer: { type: string, examples: [idm:s1.corp] }
+        iat: { type: string, format: date-time }
+        payload:
+          type: object
+          additionalProperties: true
+        sig: { type: string }
+    EventEnvelope:
+      type: object
+      required: [v, kind, from, to, msg_id, sent_at, sig]
+      properties:
+        v: { type: integer, examples: [1] }
+        kind: { type: string, enum: [event, ack, hello, ping, pong, error] }
+        from: { type: string }
+        to: { type: string }
+        msg_id: { type: string }
+        sent_at: { type: string, format: date-time }
+        event: { $ref: '#/components/schemas/Event' }
+        sig: { type: string }
+    Link:
+      type: object
+      required: [a, b, iat, sig_a]
+      properties:
+        a: { type: string, examples: [alice@s1.corp] }
+        b: { type: string, examples: [alice@s2.corp] }
+        iat: { type: string, format: date-time }
+        sig_a: { type: string }
+        sig_b: { type: string, description: Absent while pending }
+        status: { type: string, enum: [pending, active, removed] }
+    RevocationBundle:
+      type: object
+      properties:
+        issued_at: { type: string, format: date-time }
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [token, credential, session_family, key, user] }
+              id: { type: string }
+              revoked_at: { type: string, format: date-time }
+              reason: { type: string }
+        sig: { type: string }
+    PeerJoinRequest:
+      type: object
+      required: [invitation, node_id, url, keys]
+      properties:
+        invitation: { type: string }
+        node_id: { type: string, examples: [idm:s2.corp] }
+        url: { type: string, examples: ['http://10.20.30.41:8080'] }
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/JWK' }

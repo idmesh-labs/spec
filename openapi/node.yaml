@@ -1,0 +1,167 @@
+openapi: 3.1.0
+info:
+  title: idmesh Node Discovery API
+  version: 0.1.0
+  description: |
+    Discovery and health endpoints of an idmesh authority.
+    All endpoints are optional except `/healthz` and `/readyz` for deployments
+    behind a proxy. Addresses may be IP:port, hostnames or tunnel URLs.
+servers:
+  - url: http://{host}:{port}
+    description: Internal network (plain HTTP, signed messages)
+    variables:
+      host:
+        default: 10.20.30.40
+      port:
+        default: '8080'
+  - url: https://{host}
+    description: TLS deployment (internal CA or public)
+    variables:
+      host:
+        default: s1.corp.local
+tags:
+  - name: discovery
+  - name: health
+paths:
+  /.well-known/identity-node.json:
+    get:
+      tags: [discovery]
+      operationId: getNodeMetadata
+      summary: Node metadata and endpoints
+      responses:
+        '200':
+          description: Node metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeMetadata'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /.well-known/openid-configuration:
+    get:
+      tags: [discovery]
+      operationId: getOpenIDConfiguration
+      summary: OIDC discovery document for the authority
+      responses:
+        '200':
+          description: OIDC configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /.well-known/webfinger:
+    get:
+      tags: [discovery]
+      operationId: webfinger
+      summary: Resolve an account to its home authority
+      parameters:
+        - name: resource
+          in: query
+          required: true
+          schema:
+            type: string
+            examples: ['acct:alice@s1.corp']
+      responses:
+        '200':
+          description: WebFinger document
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subject: { type: string }
+                  links:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rel: { type: string }
+                        href: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /healthz:
+    get:
+      tags: [health]
+      operationId: health
+      summary: Process liveness
+      responses:
+        '200':
+          description: Alive
+          content:
+            text/plain:
+              schema: { type: string, examples: [ok] }
+  /readyz:
+    get:
+      tags: [health]
+      operationId: ready
+      summary: Readiness (storage reachable, config valid)
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, examples: [ok] }
+                  storage: { type: string, examples: [sqlite] }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  responses:
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Not ready
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        error_description: { type: string }
+        trace_id: { type: string }
+    JWK:
+      type: object
+      required: [kty, crv, x]
+      properties:
+        kty: { type: string, examples: [OKP] }
+        crv: { type: string, examples: [Ed25519] }
+        x: { type: string }
+        kid: { type: string }
+        alg: { type: string, examples: [EdDSA] }
+        use: { type: string, examples: [sig] }
+    NodeMetadata:
+      type: object
+      required: [node_id, display_name, keys, endpoints]
+      properties:
+        node_id:
+          type: string
+          examples: [idm:s1.corp]
+        display_name: { type: string }
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JWK'
+        endpoints:
+          type: object
+          properties:
+            authorize: { type: string }
+            token: { type: string }
+            jwks: { type: string }
+            events: { type: string }
+            stream: { type: string }
+            links: { type: string }
+        max_staleness_seconds:
+          type: integer
+          minimum: 0
+          examples: [86400]
