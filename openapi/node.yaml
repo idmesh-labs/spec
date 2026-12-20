@@ -152,6 +152,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JWK'
+        encryption_keys:
+          type: array
+          description: X25519 keys for end-to-end JWE between peers
+          items:
+            $ref: '#/components/schemas/JWK'
         endpoints:
           type: object
           properties:
