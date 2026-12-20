@@ -83,6 +83,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OAuthError'
+  /oauth/magic:
+    post:
+      tags: [oauth]
+      operationId: magicLinkRequest
+      summary: Email a one-time sign-in link for a pending authorization request
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [request_id, email]
+              properties:
+                request_id: { type: string }
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Always the same answer, whether or not the address exists
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /oauth/magic/verify:
+    get:
+      tags: [oauth]
+      operationId: magicLinkVerify
+      summary: Consume a magic link and continue the authorization request
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+      responses:
+        '302':
+          description: Redirect to the relying system with code and state
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /oauth/device_authorization:
     post:
       tags: [oauth]
@@ -189,6 +221,15 @@ components:
             $ref: '#/components/schemas/OAuthError'
     Unauthorized:
       description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OAuthError'
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema: { type: integer }
       content:
         application/json:
           schema:
